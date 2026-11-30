@@ -132,12 +132,3 @@ docker compose --env-file .env exec airflow-scheduler python -m wildfire_rebuild
 
 **Chỉ hỗ trợ một lần full rebuild trên bucket Silver/Gold rỗng.** Không xóa hoặc ghi đè dữ liệu cũ tự động. Để chạy lại từ đầu, hãy tạo deployment dữ liệu mới; không dùng `docker compose down -v` hoặc xoá bucket cũ khi chưa backup và xác nhận.
 
-## 5. Vấn đề cần nghiệm thu
-
-- Chưa thể thử với bộ data đầy đủ 2023–2024 trong môi trường tạo ZIP này: không có dịch vụ Docker/MinIO và ảnh `pyspark` đã chạy kiểm chứng.
-- Chưa chứng minh parity từng cột, bản đồ, phép gán không gian so với mã nguồn cũ trên toàn bộ dữ liệu; Dashboard V2 gốc đã được nối qua cache MinIO mới, nhưng **chưa được kiểm thử parity từng trang/KPI/bản đồ với dữ liệu thực**, vì vậy không thể khẳng định mọi trang hoạt động trước khi chạy acceptance.
-- Silver source-specific bước `silver` vẫn dùng pandas/xarray/geopandas ở một số đoạn lớn; Spark được sử dụng cho quan hệ Silver và Gold. Với 26 triệu station-days, cần kiểm thử RAM và dung lượng scratch.
-- Dữ liệu `tree_only` và mã EVC 110–199 phụ thuộc các giả định được ghi trong báo cáo EDA/Blueprint, cần xác nhận nguồn nếu dùng cho quyết định nghiệp vụ thực tế.
-- Nếu task thất bại, xem log task và fix rồi chạy trên vùng dữ liệu mới khi cần; không có cam kết publish đa-object transaction hoàn toàn nguyên tử.
-
-Xem `docs/ACCEPTANCE.md`, `docs/SYSTEMS.md`, `docs/BUSINESS_RULES.md`, `docs/DATA_ANALYSIS.md` và `AGENTS.md`.
