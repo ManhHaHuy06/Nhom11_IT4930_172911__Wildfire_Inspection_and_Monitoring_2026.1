@@ -130,5 +130,5 @@ docker compose --env-file .env exec airflow-scheduler python -m wildfire_rebuild
 - `spark_predictions`: tổng hợp trạm thành vùng/rừng
 - `publish`: ghi sang **bucket Silver/Gold còn trống**, kiểm tra kích thước, tạo manifest/`published/current.json`
 
-**Chỉ hỗ trợ một lần full rebuild trên bucket Silver/Gold rỗng.** Không xóa hoặc ghi đè dữ liệu cũ tự động. Để chạy lại từ đầu, hãy tạo deployment dữ liệu mới; không dùng `docker compose down -v` hoặc xoá bucket cũ khi chưa backup và xác nhận.
+
 
