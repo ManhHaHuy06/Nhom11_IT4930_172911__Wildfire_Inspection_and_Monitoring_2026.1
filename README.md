@@ -116,19 +116,18 @@ docker compose --env-file .env exec airflow-scheduler python -m wildfire_rebuild
 
 `preflight → stage → normalize_hms → bronze_quality → landfire → silver → spark_silver → geography → gold → train → inference → spark_predictions → publish`
 
-- `preflight`: inventory Bronze và phát hiện thiếu dữ liệu, không tải dữ liệu về
-- `normalize_hms`: nếu chỉ upload HMS annual ZIP, chuẩn hóa thành Parquet trong scratch (không crawler hoặc ghi lại Bronze)
+- `normalize_hms`: nếu chỉ upload HMS annual ZIP, chuẩn hóa thành Parquet trong scratch 
 - `bronze_quality`: kiểm tra metadata nguồn (GeoJSON, NetCDF, Parquet và ZIP/TIFF) trước xử lý
-- `stage`: tải dữ liệu từ MinIO về scratch **bên trong Docker** (không có upload từ Windows, không crawler)
+- `stage`: tải dữ liệu từ MinIO về scratch **bên trong Docker** 
 - `landfire`: từ ZIP per-forest EVC tạo clipped/tree raster trong scratch nếu chưa có
-- `silver`: giữ xử lý USFS, GACC, GridMET sampling, HMS geospatial và QC theo mã nguồn cũ (loại MTBS)
+- `silver`: giữ xử lý USFS, GACC, GridMET sampling, HMS geospatial và QC theo mã nguồn cũ 
 - `spark_silver`: phân vùng theo năm và Spark join Weather × Landcover × HMS station-day
 - `geography`: bridge forest↔GACC và station→GACC
 - `gold`: PySpark aggregate/dataset features 207 cột, nhãn 7 ngày tiếp theo
 - `train`: XGBoost, split thời gian 2023/2024, lựa threshold F2 trên validation
 - `inference`: điểm nguy cơ 7 ngày tới của mỗi station theo thời điểm dữ liệu cuối
 - `spark_predictions`: tổng hợp trạm thành vùng/rừng
-- `publish`: ghi sang **bucket Silver/Gold còn trống**, kiểm tra kích thước, tạo manifest/`published/current.json`
+- `publish`: ghi sang bucket Silver/Gold , kiểm tra kích thước, tạo manifest/`published/current.json`
 
 
 
