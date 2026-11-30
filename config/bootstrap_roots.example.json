@@ -1,0 +1,34 @@
+{
+  "roots": [
+    {
+      "layer": "bronze",
+      "source_root": "REPLACE_WITH_EXPLICIT_LOCAL_BRONZE_SUBDIRECTORY",
+      "bucket": "wildfire-bronze",
+      "key_prefix": "bronze"
+    },
+    {
+      "layer": "silver",
+      "source_root": "REPLACE_WITH_EXPLICIT_LOCAL_SILVER_SUBDIRECTORY",
+      "bucket": "wildfire-silver",
+      "key_prefix": "silver"
+    },
+    {
+      "layer": "gold",
+      "source_root": "REPLACE_WITH_EXPLICIT_LOCAL_GOLD_SUBDIRECTORY",
+      "bucket": "wildfire-gold",
+      "key_prefix": "gold"
+    },
+    {
+      "layer": "model_artifacts",
+      "source_root": "REPLACE_WITH_EXPLICIT_LOCAL_MODEL_ARTIFACT_DIRECTORY",
+      "bucket": "wildfire-model-artifacts",
+      "key_prefix": "models"
+    },
+    {
+      "layer": "prediction_outputs",
+      "source_root": "REPLACE_WITH_EXPLICIT_LOCAL_PREDICTION_OUTPUT_DIRECTORY",
+      "bucket": "wildfire-gold",
+      "key_prefix": "predictions"
+    }
+  ]
+}

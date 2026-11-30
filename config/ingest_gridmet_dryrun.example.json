@@ -1,0 +1,10 @@
+{
+  "run_id": "review-gridmet-2024",
+  "input_snapshot": "source-gridmet-2024-approved",
+  "output_version": "v1",
+  "namespace": "test_fixture",
+  "provenance": "test_fixture",
+  "dry_run": true,
+  "years": [2024],
+  "variables": ["tmmx", "tmmn", "pr", "rmax", "rmin", "sph", "srad", "vs", "bi", "fm100", "fm1000", "erc", "etr", "pet", "vpd"]
+}

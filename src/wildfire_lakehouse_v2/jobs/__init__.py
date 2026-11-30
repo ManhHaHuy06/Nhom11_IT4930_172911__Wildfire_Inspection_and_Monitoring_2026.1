@@ -1,0 +1,1 @@
+"""Isolated pipeline job contracts."""

@@ -1,0 +1,56 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListApprovedWildfireBuckets",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"],
+      "Resource": [
+        "arn:aws:s3:::wildfire-bronze",
+        "arn:aws:s3:::wildfire-silver",
+        "arn:aws:s3:::wildfire-gold",
+        "arn:aws:s3:::wildfire-metadata",
+        "arn:aws:s3:::wildfire-model-artifacts",
+        "arn:aws:s3:::wildfire-test-bronze",
+        "arn:aws:s3:::wildfire-test-silver",
+        "arn:aws:s3:::wildfire-test-gold",
+        "arn:aws:s3:::wildfire-test-metadata",
+        "arn:aws:s3:::wildfire-test-model-artifacts"
+      ]
+    },
+    {
+      "Sid": "ReadObjectsInApprovedBuckets",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:ListMultipartUploadParts"],
+      "Resource": [
+        "arn:aws:s3:::wildfire-bronze/*",
+        "arn:aws:s3:::wildfire-silver/*",
+        "arn:aws:s3:::wildfire-gold/*",
+        "arn:aws:s3:::wildfire-metadata/*",
+        "arn:aws:s3:::wildfire-model-artifacts/*",
+        "arn:aws:s3:::wildfire-test-bronze/*",
+        "arn:aws:s3:::wildfire-test-silver/*",
+        "arn:aws:s3:::wildfire-test-gold/*",
+        "arn:aws:s3:::wildfire-test-metadata/*",
+        "arn:aws:s3:::wildfire-test-model-artifacts/*"
+      ]
+    },
+    {
+      "Sid": "WriteOnlyImportAndFixtureNamespaces",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:AbortMultipartUpload"],
+      "Resource": [
+        "arn:aws:s3:::wildfire-bronze/legacy_import/*",
+        "arn:aws:s3:::wildfire-silver/legacy_import/*",
+        "arn:aws:s3:::wildfire-gold/legacy_import/*",
+        "arn:aws:s3:::wildfire-metadata/legacy_import/*",
+        "arn:aws:s3:::wildfire-model-artifacts/legacy_import/*",
+        "arn:aws:s3:::wildfire-test-bronze/test_fixture/*",
+        "arn:aws:s3:::wildfire-test-silver/test_fixture/*",
+        "arn:aws:s3:::wildfire-test-gold/test_fixture/*",
+        "arn:aws:s3:::wildfire-test-metadata/test_fixture/*",
+        "arn:aws:s3:::wildfire-test-model-artifacts/test_fixture/*"
+      ]
+    }
+  ]
+}

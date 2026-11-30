@@ -1,0 +1,2 @@
+# V2-only development/test toolchain. Runtime dependencies remain in requirements-runtime.txt.
+pytest==9.2.0

@@ -1,0 +1,280 @@
+name: ${COMPOSE_PROJECT_NAME:-wildfire-lakehouse-v2}
+
+x-airflow-common: &airflow-common
+  image: wildfire-rebuild-airflow:local
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      AIRFLOW_VERSION: "2.10.5"
+      PYTHON_VERSION: "3.12"
+  environment: &airflow-environment
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    OGR_GEOJSON_MAX_OBJ_SIZE: "0"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__FERNET_KEY: ${V2_AIRFLOW_FERNET_KEY:?Set V2_AIRFLOW_FERNET_KEY in wildfire_lakehouse_v2/.env}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${V2_AIRFLOW_DB_USER:?Set V2_AIRFLOW_DB_USER}:${V2_AIRFLOW_DB_PASSWORD:?Set V2_AIRFLOW_DB_PASSWORD}@postgres:5432/${V2_AIRFLOW_DB_NAME:?Set V2_AIRFLOW_DB_NAME}
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${V2_AIRFLOW_WEBSERVER_SECRET_KEY:?Set V2_AIRFLOW_WEBSERVER_SECRET_KEY in wildfire_lakehouse_v2/.env}
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+    AIRFLOW__CORE__PARALLELISM: ${V2_AIRFLOW_PARALLELISM:-4}
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: ${V2_AIRFLOW_DAG_CONCURRENCY:-2}
+    AIRFLOW__CORE__MAX_ACTIVE_RUNS_PER_DAG: ${V2_AIRFLOW_MAX_ACTIVE_RUNS:-1}
+    AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    V2_MINIO_ENDPOINT: http://minio:9000
+    V2_MINIO_ACCESS_KEY: ${V2_MINIO_RUNTIME_ACCESS_KEY:?Set V2_MINIO_RUNTIME_ACCESS_KEY in wildfire_lakehouse_v2/.env}
+    V2_MINIO_SECRET_KEY: ${V2_MINIO_RUNTIME_SECRET_KEY:?Set V2_MINIO_RUNTIME_SECRET_KEY in wildfire_lakehouse_v2/.env}
+    V2_MINIO_RUNTIME_ACCESS_KEY: ${V2_MINIO_RUNTIME_ACCESS_KEY:?Set V2_MINIO_RUNTIME_ACCESS_KEY in wildfire_lakehouse_v2/.env}
+    V2_MINIO_RUNTIME_SECRET_KEY: ${V2_MINIO_RUNTIME_SECRET_KEY:?Set V2_MINIO_RUNTIME_SECRET_KEY in wildfire_lakehouse_v2/.env}
+    V2_MINIO_REGION: us-east-1
+    REBUILD_WORKSPACE: /workspace
+    START_DATE: ${START_DATE:-2023-01-01}
+    END_DATE: ${END_DATE:-2024-12-31}
+    S3_ENDPOINT: http://minio:9000
+    S3_ACCESS_KEY: ${V2_MINIO_RUNTIME_ACCESS_KEY:?Set V2_MINIO_RUNTIME_ACCESS_KEY}
+    S3_SECRET_KEY: ${V2_MINIO_RUNTIME_SECRET_KEY:?Set V2_MINIO_RUNTIME_SECRET_KEY}
+    MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+    AWS_ACCESS_KEY_ID: ${V2_MINIO_ROOT_USER:?Set V2_MINIO_ROOT_USER}
+    AWS_SECRET_ACCESS_KEY: ${V2_MINIO_ROOT_PASSWORD:?Set V2_MINIO_ROOT_PASSWORD}
+    WILDFIRE_V2_ROOT: /opt/wildfire_lakehouse_v2
+    WILDFIRE_V2_CONFIG_DIR: /opt/config
+    WILDFIRE_V2_OUTPUT_ROOT: /opt/airflow/logs/v2_raw_sample_outputs
+    PYTHONPATH: /opt/wildfire_lakehouse_v2:/opt
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - ./src:/opt/wildfire_lakehouse_v2:ro
+    - ./config:/opt/config:ro
+    - ./scripts:/opt/wildfire_v2_scripts:ro
+    - ./legacy_source:/opt/legacy_source:ro
+    - ${REBUILD_WORK_DIR:?Set REBUILD_WORK_DIR}:/workspace
+    - airflow_logs:/opt/airflow/logs
+  networks:
+    - wildfire_v2
+  restart: unless-stopped
+  mem_limit: ${V2_AIRFLOW_MEMORY_LIMIT:-10g}
+  cpus: ${V2_AIRFLOW_CPUS:-6.0}
+
+services:
+  postgres:
+    image: postgres:16.6
+    environment:
+      POSTGRES_USER: ${V2_AIRFLOW_DB_USER:?Set V2_AIRFLOW_DB_USER in wildfire_lakehouse_v2/.env}
+      POSTGRES_PASSWORD: ${V2_AIRFLOW_DB_PASSWORD:?Set V2_AIRFLOW_DB_PASSWORD in wildfire_lakehouse_v2/.env}
+      POSTGRES_DB: ${V2_AIRFLOW_DB_NAME:?Set V2_AIRFLOW_DB_NAME in wildfire_lakehouse_v2/.env}
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+    networks:
+      - wildfire_v2
+    mem_limit: ${V2_POSTGRES_MEMORY_LIMIT:-512m}
+    cpus: ${V2_POSTGRES_CPUS:-0.75}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  minio:
+    image: soldevelo/minio:2026.7.17@sha256:1b02c5747d97e68fb46e740d771c454391d79d985e4fa5051dbb240ccad1dc85
+    command: server /bitnami/minio/data --address ":9000" --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${V2_MINIO_ROOT_USER:?Set V2_MINIO_ROOT_USER in wildfire_lakehouse_v2/.env}
+      MINIO_ROOT_PASSWORD: ${V2_MINIO_ROOT_PASSWORD:?Set V2_MINIO_ROOT_PASSWORD in wildfire_lakehouse_v2/.env}
+    volumes:
+      - type: bind
+        source: ${V2_MINIO_DATA_DIR:?Set V2_MINIO_DATA_DIR to a V2-only directory with sufficient space}
+        target: /bitnami/minio/data
+    ports:
+      - "127.0.0.1:${V2_MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${V2_MINIO_CONSOLE_PORT:-9001}:9001"
+    networks:
+      - wildfire_v2
+    mem_limit: ${V2_MINIO_MEMORY_LIMIT:-1g}
+    cpus: ${V2_MINIO_CPUS:-1.0}
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:9000/minio/health/ready >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  minio-init:
+    image: soldevelo/minio:2026.7.17@sha256:1b02c5747d97e68fb46e740d771c454391d79d985e4fa5051dbb240ccad1dc85
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      V2_MINIO_ROOT_USER: ${V2_MINIO_ROOT_USER:?Set V2_MINIO_ROOT_USER in wildfire_lakehouse_v2/.env}
+      V2_MINIO_ROOT_PASSWORD: ${V2_MINIO_ROOT_PASSWORD:?Set V2_MINIO_ROOT_PASSWORD in wildfire_lakehouse_v2/.env}
+      V2_MINIO_BOOTSTRAP_ACCESS_KEY: ${V2_MINIO_BOOTSTRAP_ACCESS_KEY:?Set V2_MINIO_BOOTSTRAP_ACCESS_KEY in wildfire_lakehouse_v2/.env}
+      V2_MINIO_BOOTSTRAP_SECRET_KEY: ${V2_MINIO_BOOTSTRAP_SECRET_KEY:?Set V2_MINIO_BOOTSTRAP_SECRET_KEY in wildfire_lakehouse_v2/.env}
+      V2_MINIO_RUNTIME_ACCESS_KEY: ${V2_MINIO_RUNTIME_ACCESS_KEY:?Set V2_MINIO_RUNTIME_ACCESS_KEY in wildfire_lakehouse_v2/.env}
+      V2_MINIO_RUNTIME_SECRET_KEY: ${V2_MINIO_RUNTIME_SECRET_KEY:?Set V2_MINIO_RUNTIME_SECRET_KEY in wildfire_lakehouse_v2/.env}
+    volumes:
+      - ./config/minio-bootstrap-policy.json:/policies/minio-bootstrap-policy.json:ro
+      - ./config/minio-runtime-policy.json:/policies/minio-runtime-policy.json:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$${V2_MINIO_ROOT_USER}" "$${V2_MINIO_ROOT_PASSWORD}";
+        for bucket in wildfire-bronze wildfire-silver wildfire-gold wildfire-metadata wildfire-artifacts wildfire-model-artifacts wildfire-test-bronze wildfire-test-silver wildfire-test-gold wildfire-test-metadata wildfire-test-artifacts wildfire-test-model-artifacts; do
+          mc mb --ignore-existing "local/$${bucket}";
+        done
+        mc admin policy info local wildfire-bootstrap >/dev/null 2>&1 || mc admin policy create local wildfire-bootstrap /policies/minio-bootstrap-policy.json;
+        mc admin user info local "$${V2_MINIO_BOOTSTRAP_ACCESS_KEY}" >/dev/null 2>&1 || mc admin user add local "$${V2_MINIO_BOOTSTRAP_ACCESS_KEY}" "$${V2_MINIO_BOOTSTRAP_SECRET_KEY}";
+        mc admin policy attach local wildfire-bootstrap --user "$${V2_MINIO_BOOTSTRAP_ACCESS_KEY}";
+        mc admin policy info local wildfire-runtime >/dev/null 2>&1 || mc admin policy create local wildfire-runtime /policies/minio-runtime-policy.json;
+        mc admin user info local "$${V2_MINIO_RUNTIME_ACCESS_KEY}" >/dev/null 2>&1 || mc admin user add local "$${V2_MINIO_RUNTIME_ACCESS_KEY}" "$${V2_MINIO_RUNTIME_SECRET_KEY}";
+        mc admin policy attach local wildfire-runtime --user "$${V2_MINIO_RUNTIME_ACCESS_KEY}";
+    networks:
+      - wildfire_v2
+    mem_limit: 256m
+    cpus: 0.5
+    restart: "no"
+
+  airflow-init:
+    <<: *airflow-common
+    command: ["bash", "-ec", "airflow db migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: ["webserver"]
+    ports:
+      - "127.0.0.1:${V2_AIRFLOW_PORT:-8081}:8080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/health >/dev/null"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: ["scheduler"]
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  airflow-triggerer:
+    <<: *airflow-common
+    command: ["triggerer"]
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  mlflow-db-init:
+    image: postgres:16.6
+    environment:
+      PGHOST: postgres
+      PGUSER: ${V2_AIRFLOW_DB_USER:?Set V2_AIRFLOW_DB_USER}
+      PGPASSWORD: ${V2_AIRFLOW_DB_PASSWORD:?Set V2_AIRFLOW_DB_PASSWORD}
+      PGDATABASE: postgres
+      V2_MLFLOW_DB_NAME: mlflowv2
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        exists="$$(psql -tAc "SELECT 1 FROM pg_database WHERE datname='$${V2_MLFLOW_DB_NAME}'")";
+        if [ "$${exists}" != "1" ]; then
+          psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$${V2_MLFLOW_DB_NAME}\"";
+        fi
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - wildfire_v2
+    restart: "no"
+
+  mlflow:
+    image: wildfire-rebuild-airflow:local
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - >-
+        exec mlflow server
+        --backend-store-uri
+        "postgresql+psycopg2://$${V2_AIRFLOW_DB_USER}:$${V2_AIRFLOW_DB_PASSWORD}@postgres:5432/mlflowv2"
+        --default-artifact-root
+        "s3://wildfire-model-artifacts/mlflow"
+        --host 0.0.0.0 --port 5000
+    environment:
+      V2_AIRFLOW_DB_USER: ${V2_AIRFLOW_DB_USER:?Set V2_AIRFLOW_DB_USER}
+      V2_AIRFLOW_DB_PASSWORD: ${V2_AIRFLOW_DB_PASSWORD:?Set V2_AIRFLOW_DB_PASSWORD}
+      MLFLOW_TRACKING_URI: http://127.0.0.1:5000
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${V2_MINIO_RUNTIME_ACCESS_KEY:?Set V2_MINIO_RUNTIME_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${V2_MINIO_RUNTIME_SECRET_KEY:?Set V2_MINIO_RUNTIME_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+      PYTHONPATH: /opt/wildfire_lakehouse_v2:/opt
+    volumes:
+      - ./src:/opt/wildfire_lakehouse_v2:ro
+      - ./config:/opt/config:ro
+      - ./scripts:/opt/wildfire_v2_scripts:ro
+    ports:
+      - "127.0.0.1:${V2_MLFLOW_PORT:-5001}:5000"
+    depends_on:
+      mlflow-db-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    networks:
+      - wildfire_v2
+    mem_limit: ${V2_MLFLOW_MEMORY_LIMIT:-1g}
+    cpus: ${V2_MLFLOW_CPUS:-1.0}
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:5000/health >/dev/null"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  dashboard:
+    image: wildfire-rebuild-airflow:local
+    entrypoint: ["python", "-m", "streamlit", "run", "/opt/wildfire_dashboard.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    environment:
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${V2_MINIO_RUNTIME_ACCESS_KEY:?Set V2_MINIO_RUNTIME_ACCESS_KEY}
+      S3_SECRET_KEY: ${V2_MINIO_RUNTIME_SECRET_KEY:?Set V2_MINIO_RUNTIME_SECRET_KEY}
+      REBUILD_DASHBOARD_CACHE: /workspace/dashboard_cache
+      WILDFIRE_FRESH_DASHBOARD: "1"
+      PYTHONPATH: /opt/wildfire_lakehouse_v2
+    volumes:
+      - ./wildfire_dashboard.py:/opt/wildfire_dashboard.py:ro
+      - ./src:/opt/wildfire_lakehouse_v2:ro
+      - ${REBUILD_WORK_DIR:?Set REBUILD_WORK_DIR}:/workspace
+    ports:
+      - "127.0.0.1:8602:8501"
+    networks:
+      - wildfire_v2
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  airflow_postgres_data:
+  airflow_logs:
+
+networks:
+  wildfire_v2:
+    driver: bridge

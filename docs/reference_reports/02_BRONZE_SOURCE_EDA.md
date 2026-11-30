@@ -1,0 +1,39 @@
+# 02 — Bronze Source EDA
+
+This report distinguishes **DATA VERIFIED**, **CODE VERIFIED**, **LOG/MANIFEST VERIFIED**, and **NOT VERIFIED**. Parquet counts/null/ranges below come from a full PyArrow batch scan recorded in `reports/eda/schema_profiling/`; distinct counts in that profile for large tables are sample-based, not population cardinalities. Raster checks are tag-only. No source data were changed.
+
+## GridMET
+
+- **DATA VERIFIED (filesystem):** 30 `.nc` files, 3,830,271,338 bytes total. Names correspond to 15 variables × 2023/2024 (the config's variable list); exact file names and sizes are in prior `gridmet_netcdf_inventory.csv`.
+- **CODE VERIFIED:** `src/crawl_gridmet.py:8-16,19-38` opens each file with xarray, checks at least one variable, expected variable or single-variable fallback, and lat/lon aliases. It downloads missing files and validates; it can delete/re-download an existing invalid asset (`:24-35`), so that crawler was not run. `src/build_silver.py:455-485,614-645` uses first configured variable/year for coordinate grid, detects lat/lon and clips coordinates to configured rectangle; each weather variable is opened and sampled with nearest coordinate selection (`:870-951`).
+- **LOG/MANIFEST VERIFIED:** Silver processing audit records tmmx/tmmn as K converted to C; pr/etr/pet mm, rmax/rmin %, sph kg/kg, srad W m-2, vs m/s, bi/erc unitless, fm100/fm1000 Percent, vpd kPa unchanged. These are audit-recorded source attrs, not re-read NetCDF attributes in this task.
+- **NOT VERIFIED:** Internal dimensions, variable names/coordinate-dimension semantics, time axis/frequency/gaps, `_FillValue`, CRS, actual bounds, and value ranges. NetCDF reader stack is unavailable; HDF5 signature alone cannot confirm those. Exact nearest-cell index/tie resolution and extraction distance per station are not persisted in the Silver output.
+- Silver audit says 810,810 grid coordinates in configured bbox; 53,518 inside USFS polygons; 17,242 rejected by LANDFIRE; 36,276 stations retained (**LOG/MANIFEST VERIFIED**, prior run). See transformation details for arithmetic and limitations.
+
+## NOAA HMS
+
+- **DATA VERIFIED:** two ZIPs and two normalized Parquets; normalized Parquets full-scanned: 2023 n=1,737,268; 2024 n=2,528,167. Both have fields `date timestamp[ns]`, `datetime_utc timestamp[ns, UTC]`, `latitude/longitude/frp double`, `satellite/method/source string`, `ecosystem int32`, `source_year int64`. Schema nullable is true; observed null count is 0 for every Bronze field in both years.
+- Ranges: 2023 date 2023-01-01…2023-12-31, UTC time 2023-01-01 03:41…2023-12-31 23:56; lat 24.000111…49.5, lon -124.99917…-66.515068, FRP -999…6500.946. 2024 date covers full year, UTC time 2024-01-01 00:00…2024-12-31 23:56; lat 24.000015…49.499979, lon -124.93713…-66.533693, FRP -999…6764.639.
+- **CODE VERIFIED:** crawler expects source `YearDay` YYYYDDD and `Time` HHMM UTC; normalizes geometry to EPSG:4326, extracts point coordinates, aliases attributes FRP/satellite/method/ecosystem and other optional fields, drops null date/coords, filters configured CONUS rectangle and bundle year, then exact `drop_duplicates()` on normalized rows (`src/crawl_noaa_hms.py:31-270,274-300`). Its current archive workflow skips an existing normalized Parquet if minimum required columns exist (`:302-332`).
+- **NOT VERIFIED:** byte-for-byte/full row identity between shapefile bundles and normalized Parquet; source duplicates before the crawler's `drop_duplicates`; FRP unit/meaning for `-999`; satellite/method semantic values; event identity. Bronze normalized schema has no persisted native fire ID.
+
+## LANDFIRE
+
+- **DATA VERIFIED (metadata-only):** 109 extracted, 109 clipped and 109 tree-only TIFFs. All 327 TIFF tags parsed. Pixel scales are 30 × 30 and NoData tag is -9999. GeoKey projected CRS code 32767 is user-defined; citations/GeoDoubleParams describe customized NAD83 Albers per AOI; 109 CRS signatures in each stage. Width/height ranges: extracted 633–28,202 × 403–22,691; clipped/tree-only 633–27,510 × 403–22,573. No pixel block was read, so no class distribution or tree mask effectiveness was measured.
+- **LOG/MANIFEST VERIFIED:** `manifest.csv` has 115 rows: 109 succeeded and 6 failed. Failed causes included HTTP 500 and incomplete network reads. Current file sets contain 109 per stage. This is attempt history; not proof that exactly six forest products are absent.
+- **CODE VERIFIED:** `src/crawl_landfire.py:89-119` reads forest AOI, repairs geometry, clips CONUS, resolves forest ID/name and dissolves duplicate IDs; `:422-563` submits per-forest bounding box, downloads/extracts, clips locally to exact polygon, writes full EVC and tree-only outputs. `:387-418` uses `mask(... crop=True, filled=False, all_touched=False)` and preserves only `LANDFIRE_TREE_VALUES` in tree-only raster; other pixels become nodata. `src/config.py` sets tree codes 110–199 and layer LF2024_EVC.
+- **NOT VERIFIED:** actual distribution/class values in source, NoData spatial coverage, raster mask agreement with forest boundary, exact world-to-pixel row/column for station samples, and whether pixel code → percent mapping is valid for this exact data version. Code sets `tree_cover_pct = landfire_value - 100` (`src/build_silver.py:574`); that arithmetic is code fact, its scientific interpretation depends on LF2024 legend. No point-sample value distribution was independently recomputed.
+
+## USFS and GACC
+
+- **DATA/LOG VERIFIED:** Bronze has repaired USFS GeoJSON, GACC GeoJSON and official USFS ZIP. Silver quality report records USFS 112 input rows, 109 forest IDs after dissolve; GACC 10 input rows, 2 repaired, 9 dissolved IDs. Report provenance is run report, not direct current geometry inspection.
+- **CODE VERIFIED:** geography crawler preserves an existing repaired USFS layer; otherwise repairs raw/downloaded source, requires CRS, converts EPSG:4326, `make_valid`, removes null/empty geometries; GACC downloads via ArcGIS and converts to EPSG:4326 (`src/crawl_geography.py:24-132`). Silver clips both layers to configured CONUS rectangle and dissolves on ID (`src/build_silver.py:314-421`).
+- Forest-GACC are not assumed 1:1: the dashboard extension computes polygon intersections in EPSG:5070 and stores positive-area pairs; observed Silver bridge has 159 pairs across 109 forests and 9 GACCs, with 39 forests linked to multiple GACCs (**DATA VERIFIED** from bridge full key scan). This is not the same assignment as station point-within-GACC.
+- **NOT VERIFIED:** raw geometry validity/bounds, boundary topology/overlap, repair fidelity, and source property dictionary. Geometry files are large and no geospatial reader was used for fresh Bronze spatial validity profiling.
+
+## MTBS
+
+- **DATA VERIFIED (archive listing):** one outer ZIP (419,182,691 B), containing `mtbs_perimeter_data.zip`; inner archive not unpacked. No MTBS Bronze Parquet/GeoJSON was found in Bronze inventory.
+- **CODE VERIFIED:** MTBS crawler skips if any ZIP exists or if URL config is blank (`src/crawl_mtbs.py:6-19`). Silver supports nested ZIP and checks `.shx`, `.dbf`, `.prj`, reads first discovered shapefile per archive, requires CRS, repairs geometry, transforms to EPSG:4326, clips CONUS, removes exact duplicate attribute+WKB rows (`src/build_silver.py:1300-1418`).
+- **LOG VERIFIED:** Silver data-quality audit reports 30,089 perimeter output rows. This is a prior pipeline metric, not an independent count from the nested archive. MTBS remains a separate geometry fact; code does not join it into `mart_station_daily` or create daily no-fire labels.
+- **NOT VERIFIED:** inner archive member schema, actual MTBS date range, burn severity fields/units, geometry validity, CONUS coverage, event duplicates beyond code's exact duplicate rule, and Bronze-to-Silver feature identity.
